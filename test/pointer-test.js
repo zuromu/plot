@@ -126,6 +126,25 @@ describe("pointer pool", () => {
     assert.strictEqual(visibleTips(svg), 1);
   });
 
+  it("raster tip without data derives its index from generated data", () => {
+    const svg = Plot.raster({
+      tip: {},
+      width: 100,
+      height: 100,
+      x1: 0,
+      x2: 100,
+      y1: 0,
+      y2: 100,
+      fill: (x, y) => Math.sin(5 * x * 0.01) * Math.cos(11 * y * 0.01),
+      imageRendering: "pixelated",
+      interpolate: "none"
+    }).plot();
+    pointer(svg, "pointerenter", 320, 200);
+    pointer(svg, "pointermove", 320, 200);
+    flushAnimationFrame();
+    assert.strictEqual(visibleTips(svg), 1);
+  });
+
   it("pointerleave hides all tips", () => {
     const svg = Plot.plot({
       marks: [

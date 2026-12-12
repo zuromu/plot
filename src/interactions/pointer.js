@@ -1,6 +1,6 @@
 import {pointer as pointof} from "d3";
 import {composeRender} from "../mark.js";
-import {isArray} from "../options.js";
+import {isArray, range} from "../options.js";
 import {applyFrameAnchor} from "../style.js";
 
 const states = new WeakMap(); // ownerSVGElement → per-plot pointer state
@@ -26,6 +26,7 @@ function pointerK(kx, ky, {x, y, px, py, maxRadius = 40, channels, render, ...op
       context = {...context, pointerSticky: false};
       const svg = context.ownerSVGElement;
       const {data} = context.getMarkState(this);
+      if (index == null) index = range(data); // e.g., a render initializer that generates data
 
       // Isolate state per-pointer, per-plot; if the pointer is reused by
       // multiple marks, they will share the same state (e.g., sticky modality).
