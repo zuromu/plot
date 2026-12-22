@@ -102,6 +102,34 @@ it(`windowX({k, reduce: "sum"}) ignores nulls and NaN`, () => {
   assert.deepStrictEqual(m3.x.transform(), [2, 3, 2, 2, 2, 3, 2, 2, 1, 2, 2, 3, 2]);
 });
 
+it(`windowX({k, reduce}) recovers after an Infinity leaves the window`, () => {
+  const data = [Infinity, 280, 281, 282, 283, 284];
+  const cases = [
+    ["mean", false, [Infinity, Infinity, Infinity, 281, 282, 283]],
+    ["sum", false, [Infinity, Infinity, Infinity, 843, 846, 849]],
+    ["mean", true, [, , Infinity, 281, 282, 283]],
+    ["sum", true, [, , Infinity, 843, 846, 849]]
+  ];
+  for (const [reduce, strict, expected] of cases) {
+    const m = applyTransform(Plot.windowX({k: 3, anchor: "end", reduce, strict, x: (d) => d}), data);
+    assert.deepStrictEqual(m.x.transform(), expected, `${reduce} strict: ${strict}`);
+  }
+});
+
+it(`windowX({k, reduce}) recovers after a very large value leaves the window`, () => {
+  const data = [1e16, 1, 2, 3];
+  const cases = [
+    ["mean", false, 2],
+    ["sum", false, 6],
+    ["mean", true, 2],
+    ["sum", true, 6]
+  ];
+  for (const [reduce, strict, expected] of cases) {
+    const m = applyTransform(Plot.windowX({k: 3, anchor: "end", reduce, strict, x: (d) => d}), data);
+    assert.strictEqual(m.x.transform()[3], expected, `${reduce} strict: ${strict}`);
+  }
+});
+
 it(`windowX({k, anchor: "end"}) truncates the window at the start`, () => {
   const data = range(6);
   const m1 = applyTransform(Plot.windowX({k: 1, anchor: "end"}, {x: (d) => d}), data);

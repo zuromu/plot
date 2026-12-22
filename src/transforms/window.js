@@ -1,4 +1,4 @@
-import {deviation, max, median, min, mode, variance} from "d3";
+import {Adder, deviation, max, median, min, mode, variance} from "d3";
 import {defined} from "../defined.js";
 import {percentile, subarray, taker} from "../options.js";
 import {warn} from "../warnings.js";
@@ -141,39 +141,67 @@ function reduceArray(f) {
         };
 }
 
+// A running window sum that survives values leaving the window. Finite values
+// go through an exact Adder, so subtracting a value that left recovers its
+// contribution instead of losing it to rounding; the infinities are counted
+// separately so that Infinity - Infinity never poisons later windows.
+function windowSum() {
+  const adder = new Adder();
+  let positiveInfinity = 0;
+  let negativeInfinity = 0;
+  return {
+    add(value) {
+      if (value === Infinity) ++positiveInfinity;
+      else if (value === -Infinity) ++negativeInfinity;
+      else adder.add(value);
+    },
+    remove(value) {
+      if (value === Infinity) --positiveInfinity;
+      else if (value === -Infinity) --negativeInfinity;
+      else adder.add(-value);
+    },
+    valueOf() {
+      if (positiveInfinity && negativeInfinity) return NaN;
+      if (positiveInfinity) return Infinity;
+      if (negativeInfinity) return -Infinity;
+      return +adder;
+    }
+  };
+}
+
 function reduceSum(k, s, strict) {
   return strict
     ? {
         mapIndex(I, S, T) {
           let nans = 0;
-          let sum = 0;
-          for (let i = 0; i < k - 1; ++i) {
-            const v = S[I[i]];
+          const sum = windowSum();
+          const add = (v) => {
             if (v === null || isNaN(v)) ++nans;
-            else sum += +v;
-          }
+            else sum.add(+v);
+          };
+          const remove = (v) => {
+            if (v === null || isNaN(v)) --nans;
+            else sum.remove(+v);
+          };
+          for (let i = 0; i < k - 1; ++i) add(S[I[i]]);
           for (let i = 0, n = I.length - k + 1; i < n; ++i) {
-            const a = S[I[i]];
-            const b = S[I[i + k - 1]];
-            if (b === null || isNaN(b)) ++nans;
-            else sum += +b;
-            T[I[i + s]] = nans === 0 ? sum : NaN;
-            if (a === null || isNaN(a)) --nans;
-            else sum -= +a;
+            add(S[I[i + k - 1]]);
+            T[I[i + s]] = nans === 0 ? +sum : NaN;
+            remove(S[I[i]]);
           }
         }
       }
     : {
         mapIndex(I, S, T) {
-          let sum = 0;
+          const sum = windowSum();
           const n = I.length;
           for (let i = 0, j = Math.min(n, k - s - 1); i < j; ++i) {
-            sum += +S[I[i]] || 0;
+            sum.add(+S[I[i]] || 0);
           }
           for (let i = -s, j = n - s; i < j; ++i) {
-            sum += +S[I[i + k - 1]] || 0;
-            T[I[i + s]] = sum;
-            sum -= +S[I[i]] || 0;
+            sum.add(+S[I[i + k - 1]] || 0);
+            T[I[i + s]] = +sum;
+            sum.remove(+S[I[i]] || 0);
           }
         }
       };
@@ -193,19 +221,22 @@ function reduceMean(k, s, strict) {
   } else {
     return {
       mapIndex(I, S, T) {
-        let sum = 0;
+        const sum = windowSum();
         let count = 0;
         const n = I.length;
+        const add = (v) => {
+          if (v !== null && !isNaN((v = +v))) sum.add(v), ++count;
+        };
+        const remove = (v) => {
+          if (v !== null && !isNaN((v = +v))) sum.remove(v), --count;
+        };
         for (let i = 0, j = Math.min(n, k - s - 1); i < j; ++i) {
-          let v = S[I[i]];
-          if (v !== null && !isNaN((v = +v))) (sum += v), ++count;
+          add(S[I[i]]);
         }
         for (let i = -s, j = n - s; i < j; ++i) {
-          let a = S[I[i + k - 1]];
-          let b = S[I[i]];
-          if (a !== null && !isNaN((a = +a))) (sum += a), ++count;
-          T[I[i + s]] = sum / count;
-          if (b !== null && !isNaN((b = +b))) (sum -= b), --count;
+          add(S[I[i + k - 1]]);
+          T[I[i + s]] = +sum / count;
+          remove(S[I[i]]);
         }
       }
     };
