@@ -1,4 +1,4 @@
-import {deviation, max, median, min, mode, variance} from "d3";
+import {Adder, deviation, max, median, min, mode, variance} from "d3";
 import {defined} from "../defined.js";
 import {percentile, subarray, taker} from "../options.js";
 import {warn} from "../warnings.js";
@@ -141,39 +141,62 @@ function reduceArray(f) {
         };
 }
 
+// A running sum for a sliding window. A plain accumulator turns into NaN once an
+// infinity leaves the window (Infinity - Infinity), and it loses the small values
+// that a large finite value rounded away, so they cannot come back either. The
+// adder keeps the exact finite total, and infinities are counted separately.
+function sumState(strict = true) {
+  const adder = new Adder();
+  let nans = 0;
+  let positive = 0;
+  let negative = 0;
+  return {
+    add(v) {
+      if (v === null || isNaN(v)) {
+        if (strict) ++nans;
+      } else if ((v = +v) === Infinity) ++positive;
+      else if (v === -Infinity) ++negative;
+      else adder.add(v);
+    },
+    remove(v) {
+      if (v === null || isNaN(v)) {
+        if (strict) --nans;
+      } else if ((v = +v) === Infinity) --positive;
+      else if (v === -Infinity) --negative;
+      else adder.add(-v);
+    },
+    value() {
+      return nans ? NaN : positive ? (negative ? NaN : Infinity) : negative ? -Infinity : adder.valueOf();
+    }
+  };
+}
+
 function reduceSum(k, s, strict) {
   return strict
     ? {
         mapIndex(I, S, T) {
-          let nans = 0;
-          let sum = 0;
+          const sum = sumState();
           for (let i = 0; i < k - 1; ++i) {
-            const v = S[I[i]];
-            if (v === null || isNaN(v)) ++nans;
-            else sum += +v;
+            sum.add(S[I[i]]);
           }
           for (let i = 0, n = I.length - k + 1; i < n; ++i) {
-            const a = S[I[i]];
-            const b = S[I[i + k - 1]];
-            if (b === null || isNaN(b)) ++nans;
-            else sum += +b;
-            T[I[i + s]] = nans === 0 ? sum : NaN;
-            if (a === null || isNaN(a)) --nans;
-            else sum -= +a;
+            sum.add(S[I[i + k - 1]]);
+            T[I[i + s]] = sum.value();
+            sum.remove(S[I[i]]);
           }
         }
       }
     : {
         mapIndex(I, S, T) {
-          let sum = 0;
+          const sum = sumState(false);
           const n = I.length;
           for (let i = 0, j = Math.min(n, k - s - 1); i < j; ++i) {
-            sum += +S[I[i]] || 0;
+            sum.add(S[I[i]]);
           }
           for (let i = -s, j = n - s; i < j; ++i) {
-            sum += +S[I[i + k - 1]] || 0;
-            T[I[i + s]] = sum;
-            sum -= +S[I[i]] || 0;
+            sum.add(S[I[i + k - 1]]);
+            T[I[i + s]] = sum.value();
+            sum.remove(S[I[i]]);
           }
         }
       };
@@ -193,19 +216,19 @@ function reduceMean(k, s, strict) {
   } else {
     return {
       mapIndex(I, S, T) {
-        let sum = 0;
+        const sum = sumState(false);
         let count = 0;
         const n = I.length;
         for (let i = 0, j = Math.min(n, k - s - 1); i < j; ++i) {
-          let v = S[I[i]];
-          if (v !== null && !isNaN((v = +v))) (sum += v), ++count;
+          const v = S[I[i]];
+          if (v !== null && !isNaN(v)) sum.add(v), ++count;
         }
         for (let i = -s, j = n - s; i < j; ++i) {
-          let a = S[I[i + k - 1]];
-          let b = S[I[i]];
-          if (a !== null && !isNaN((a = +a))) (sum += a), ++count;
-          T[I[i + s]] = sum / count;
-          if (b !== null && !isNaN((b = +b))) (sum -= b), --count;
+          const a = S[I[i + k - 1]];
+          const b = S[I[i]];
+          if (a !== null && !isNaN(a)) sum.add(a), ++count;
+          T[I[i + s]] = sum.value() / count;
+          if (b !== null && !isNaN(b)) sum.remove(b), --count;
         }
       }
     };

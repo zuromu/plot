@@ -102,6 +102,20 @@ it(`windowX({k, reduce: "sum"}) ignores nulls and NaN`, () => {
   assert.deepStrictEqual(m3.x.transform(), [2, 3, 2, 2, 2, 3, 2, 2, 1, 2, 2, 3, 2]);
 });
 
+it(`windowX({k, reduce: "sum"}) keeps the small values a large one rounded away`, () => {
+  const data = [1e16, 1, 2, 3];
+  const m = applyTransform(Plot.windowX({k: 3, anchor: "end", reduce: "sum", x: (d) => d}), data);
+  assert.strictEqual(m.x.transform()[3], 6); // the direct sum of the last window, [1, 2, 3]
+});
+
+it(`windowX({k, reduce: "mean"}) recovers after a non-finite value leaves the window`, () => {
+  const data = [Infinity, 280, 281, 282, 283, 284];
+  const m = applyTransform(Plot.windowX({k: 3, anchor: "end", reduce: "mean", x: (d) => d}), data);
+  assert.deepStrictEqual(m.x.transform(), [Infinity, Infinity, Infinity, 281, 282, 283]);
+  const m2 = applyTransform(Plot.windowX({k: 3, anchor: "end", reduce: "mean", strict: true, x: (d) => d}), data);
+  assert.deepStrictEqual(m2.x.transform(), [undefined, undefined, Infinity, 281, 282, 283]);
+});
+
 it(`windowX({k, anchor: "end"}) truncates the window at the start`, () => {
   const data = range(6);
   const m1 = applyTransform(Plot.windowX({k: 1, anchor: "end"}, {x: (d) => d}), data);
